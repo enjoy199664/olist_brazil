@@ -1,0 +1,286 @@
+01_sql_process_of_creating_join_table_for_analysis
+
+
+==================================
+0. 각 테이블 별로 fk 변수 결측치 확인 결과:
+- 다른 fk 테이블에 fk 변수는 결측치가 없었으나  olist_category_translation 테이블의 product_category_name (pk)를 참조하는 olist_products 테이블에 product_category_name (fk) 변수에 결측치가 약 610개. 따라서 pk 테이블인 olist_category_translation에 olist_products를 left join을 할 경우 누락된 컬럼값을 가진 행은 모두 제거되어 (표본손실이 발생되어버린다) 버리기 때문에, 이번 경우에만 pk 테이블을 fk 테이블에 left join 하는 방식으로 변경. 다행히도, pk 테이블인 olist_category_translation에는 '구매 물건 카테고리 번역 이름' 같은 프로젝트 목적에 직접적인 영향을 주는 변수가 없기때문에 가능하다고 판단. 
+
+
+==================================
+1. 판매자 위치와 판매자 아이디 
+with olist_geolocation as (select 
+geolocation_zip_code_prefix,
+avg(geolocation_lat) as geolocation_lat,
+avg(geolocation_lng) as geolocation_lng,
+max(geolocation_city) as geolocation_city,
+max(geolocation_state) as geolocation_state
+from olist.olist_geolocation
+group by geolocation_zip_code_prefix)
+
+select
+oos.seller_id,
+og.geolocation_lat, og.geolocation_lng,
+og.geolocation_city, og.geolocation_state  
+from olist_geolocation og left join olist.olist_sellers oos
+on og.geolocation_zip_code_prefix = oos.seller_zip_code_prefix
+
+
+==================================
+2. 구매자 위치와 구매자 아이디 / 구매자 고유 아이디
+with olist_geolocation as (select 
+geolocation_zip_code_prefix,
+avg(geolocation_lat) as geolocation_lat,
+avg(geolocation_lng) as geolocation_lng,
+max(geolocation_city) as geolocation_city,
+max(geolocation_state) as geolocation_state
+from olist.olist_geolocation
+group by geolocation_zip_code_prefix)
+
+select
+ooc.customer_id, ooc.customer_unique_id,
+og.geolocation_lat, og.geolocation_lng,
+og.geolocation_city, og.geolocation_state  
+from olist_geolocation og left join olist.olist_customers ooc
+on og.geolocation_zip_code_prefix = ooc.customer_zip_code_prefix
+
+
+==================================
+3. 물건 카테고리 (포르투갈어) -> 영어로 번역
+select
+op.product_id, oct.product_category_name_english
+from olist.olist_category_translation oct left join olist.olist_products op
+on op.product_category_name = oct.product_category_name
+
+
+==================================
+4. 주문된 아이템과 해당 아이템 판매자 정보
+with olist_geolocation as (select 
+geolocation_zip_code_prefix,
+avg(geolocation_lat) as geolocation_lat,
+avg(geolocation_lng) as geolocation_lng,
+max(geolocation_city) as geolocation_city,
+max(geolocation_state) as geolocation_state
+from olist.olist_geolocation
+group by geolocation_zip_code_prefix),
+
+seller_statement as (select
+oos.seller_id,
+og.geolocation_lat, og.geolocation_lng,
+og.geolocation_city, og.geolocation_state  
+from olist_geolocation og left join olist.olist_sellers oos
+on og.geolocation_zip_code_prefix = oos.seller_zip_code_prefix),
+
+order_item_with_seller_statement as (select
+ss.seller_id,
+ss.geolocation_lat, ss.geolocation_lng,
+ss.geolocation_city, ss.geolocation_state,
+oooi.order_id, oooi.order_item_id, oooi.product_id,
+oooi.price , oooi.freight_value
+from seller_statement ss left join olist.olist_order_items oooi
+on ss.seller_id = oooi.seller_id)
+
+select
+op.product_id, oct.product_category_name_english,
+oiwss.seller_id,
+oiwss.geolocation_lat, oiwss.geolocation_lng,
+oiwss.geolocation_city, oiwss.geolocation_state,
+oiwss.order_id, oiwss.order_item_id, 
+oiwss.price , oiwss.freight_value
+
+from olist.olist_products op
+left join olist.olist_category_translation oct 
+on op.product_category_name = oct.product_category_name
+
+left join order_item_with_seller_statement oiwss
+on op.product_id = oiwss.product_id
+
+
+============================
+5. 주문과 해당 주문을 한 고객의 위치 정보
+with olist_geolocation as (select 
+geolocation_zip_code_prefix,
+avg(geolocation_lat) as geolocation_lat,
+avg(geolocation_lng) as geolocation_lng,
+max(geolocation_city) as geolocation_city,
+max(geolocation_state) as geolocation_state
+from olist.olist_geolocation
+group by geolocation_zip_code_prefix),
+
+customer_geolocation as (select
+ooc.customer_id, ooc.customer_unique_id,
+og.geolocation_lat, og.geolocation_lng,
+og.geolocation_city, og.geolocation_state  
+from olist_geolocation og left join olist.olist_customers ooc
+on og.geolocation_zip_code_prefix = ooc.customer_zip_code_prefix),
+
+order_with_review as (select
+ooo.order_id, ooo.customer_id,
+ooo.order_status, ooo.order_delivered_customer_date,
+ooo.order_estimated_delivery_date, ooop.payment_sequential,
+ooor.review_score, ooor.review_comment_message 
+
+from olist.olist_orders ooo 
+left join olist.olist_order_payments ooop
+on ooo.order_id = ooop.order_id
+
+left join olist.olist_order_reviews ooor
+on ooo.order_id = ooor.order_id)
+
+select
+cg.customer_id, cg.customer_unique_id,
+cg.geolocation_lat as customer_lat, cg.geolocation_lng as customer_lng,
+cg.geolocation_city as customer_city, cg.geolocation_state as customer_state,
+owr.order_id, 
+owr.order_status, owr.order_delivered_customer_date,
+owr.order_estimated_delivery_date, owr.payment_sequential,
+owr.review_score, owr.review_comment_message 
+from customer_geolocation cg left join order_with_review owr
+on cg.customer_id = owr.customer_id
+
+
+======================================
+6. 모든 테이블 조인
+with olist_geolocation as (select 
+geolocation_zip_code_prefix,
+avg(geolocation_lat) as geolocation_lat,
+avg(geolocation_lng) as geolocation_lng,
+max(geolocation_city) as geolocation_city,
+max(geolocation_state) as geolocation_state
+from olist.olist_geolocation
+group by geolocation_zip_code_prefix),
+
+customer_geolocation as (select
+ooc.customer_id, ooc.customer_unique_id,
+og.geolocation_lat, og.geolocation_lng,
+og.geolocation_city, og.geolocation_state  
+from olist_geolocation og left join olist.olist_customers ooc
+on og.geolocation_zip_code_prefix = ooc.customer_zip_code_prefix),
+
+order_with_review as (select
+ooo.order_id, ooo.customer_id,
+ooo.order_status, ooo.order_delivered_customer_date,
+ooo.order_estimated_delivery_date, ooop.payment_sequential,
+ooor.review_score, ooor.review_comment_message 
+
+from olist.olist_orders ooo 
+left join olist.olist_order_payments ooop
+on ooo.order_id = ooop.order_id
+
+left join olist.olist_order_reviews ooor
+on ooo.order_id = ooor.order_id),
+
+final1 as (select
+cg.customer_id, cg.customer_unique_id,
+cg.geolocation_lat as customer_lat, cg.geolocation_lng as customer_lng,
+cg.geolocation_city as customer_city, cg.geolocation_state as customer_state,
+owr.order_id, 
+owr.order_status, owr.order_delivered_customer_date,
+owr.order_estimated_delivery_date, owr.payment_sequential,
+owr.review_score, owr.review_comment_message 
+from customer_geolocation cg left join order_with_review owr
+on cg.customer_id = owr.customer_id),
+
+--=========================================
+
+seller_statement as (select
+oos.seller_id,
+og.geolocation_lat, og.geolocation_lng,
+og.geolocation_city, og.geolocation_state  
+from olist_geolocation og left join olist.olist_sellers oos
+on og.geolocation_zip_code_prefix = oos.seller_zip_code_prefix),
+
+order_item_with_seller_statement as (select
+ss.seller_id,
+ss.geolocation_lat, ss.geolocation_lng,
+ss.geolocation_city, ss.geolocation_state,
+oooi.order_id, oooi.order_item_id, oooi.product_id,
+oooi.price , oooi.freight_value
+from seller_statement ss left join olist.olist_order_items oooi
+on ss.seller_id = oooi.seller_id),
+
+final2 as (select
+op.product_id, oct.product_category_name_english,
+oiwss.seller_id,
+oiwss.geolocation_lat, oiwss.geolocation_lng,
+oiwss.geolocation_city, oiwss.geolocation_state,
+oiwss.order_id, oiwss.order_item_id, 
+oiwss.price , oiwss.freight_value
+
+from olist.olist_products op
+left join olist.olist_category_translation oct 
+on op.product_category_name = oct.product_category_name
+
+left join order_item_with_seller_statement oiwss
+on op.product_id = oiwss.product_id)
+
+select
+f1.customer_id, f1.customer_unique_id,
+f1.customer_lat, f1.customer_lng,
+f1.customer_city, f1.customer_state,
+f1.order_id, 
+f1.order_status, f1.order_delivered_customer_date,
+f1.order_estimated_delivery_date, f1.payment_sequential,
+f1.review_score, f1.review_comment_message,
+f2.product_id, f2.product_category_name_english,
+f2.seller_id,
+f2.geolocation_lat as seller_lat, f2.geolocation_lng as sller_lng,
+f2.geolocation_city as seller_city, f2.geolocation_state as seller_state,
+f2.order_item_id, 
+f2.price, f2.freight_value
+from final1 f1 left join final2 f2 
+on f1.order_id = f2.order_id
+
+======================================
+7. 리뷰 코멘트 분석을 위해, 코멘트가 있는 데이터만 추출하고 분석 최종 테이블을 추출
+drop table if exists final_df;
+create table final_df as 
+select
+order_id, 
+
+max(customer_id) as customer_id, max(customer_unique_id) as customer_unique_id, 
+max(customer_lat) as customer_lat, max(customer_lng) as customer_lng,
+max(customer_city) as customer_city, max(customer_state) as customer_state, 
+
+max(order_status) as order_status, 
+max(order_delivered_customer_date) as order_delivered_customer_date,
+max(order_estimated_delivery_date) as order_estimated_delivery_date,
+
+max(review_score) as review_score, 
+max(review_comment_message) as review_comment_message,
+
+max(order_item_id) as total_ordered_items,
+sum(price) as total_price,
+sum(freight_value) as total_freight_value
+
+from df
+where review_comment_message is not null
+
+group by order_id
+
+
+========================================
+(추가) 리뷰 점수가 대체적으로 좋지 않은 셀러를 찾기 위한 테이블을 추출 
+create table seller_status as 
+with single_seller_orders as (
+    select order_id
+    from df
+    group by order_id
+    having count(distinct seller_id) = 1
+)
+
+select 
+    d.order_id,
+    max(d.review_score) as review_score,
+    max(d.review_comment_message) as review_comment_message,
+    max(d.seller_id) as seller_id,   
+    max(d.seller_lat) as seller_lat,
+    min(d.sller_lng) as seller_lng,
+    max(d.seller_state) as seller_state,
+    max(d.order_item_id) as total_ordered_item,
+    sum(d.price) as total_price,
+    sum(d.freight_value) as total_freight_value
+from df d
+inner join single_seller_orders sso
+    on d.order_id = sso.order_id
+where d.review_comment_message is not null
+group by d.order_id
