@@ -18,6 +18,9 @@
 - 배송비도 유의한 하락 요인: 배송 지연 없는 주문 중 총 배송비 상위 25%(Q3, 27.39헤알) 초과 시 review_score 유의하게 낮음 (효과크기 0.32, 중간 수준)
 - (참고) 저평점 판매자 115명을 TF-IDF 자동분류 vs 리뷰 원문 AI 직접분류로 비교한 결과 **일치율 약 85%** — 원문 직접 분류가 정확도는 높으나 토큰 비용이 더 큼
 
+## 태블로 visualisation 링크 
+- [태블로 시각화 EDA 링크](https://public.tableau.com/shared/9TYQDC9BM?:display_count=n&:origin=viz_share_link)
+
 ## 데이터
 
 **Brazilian E-Commerce Public Dataset by Olist** — [Kaggle 링크](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce)
